@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NFL EPA/Dropback Gap Dashboard</title>
+<style>
+  :root {
+    --turf: #1E3A2C; --turf-dark: #12281D; --chalk: #F3EFE4;
+    --leather: #8B5A2B; --goal: #D9A61B;
+    --line: rgba(243,239,228,0.14); --muted: rgba(243,239,228,0.6);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--turf); color: var(--chalk);
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    min-height: 100vh;
+  }
+  .scoreboard-font { font-family: 'Courier New', Consolas, monospace; font-variant-numeric: tabular-nums; }
+  .wrap { max-width: 940px; margin: 0 auto; padding: 28px 20px 80px; }
+  header.top {
+    display: flex; align-items: baseline; justify-content: space-between; gap: 16px;
+    padding-bottom: 18px; margin-bottom: 22px; border-bottom: 3px solid var(--goal); flex-wrap: wrap;
+  }
+  header.top h1 { margin: 0; font-size: 24px; font-weight: 700; letter-spacing: -0.01em; }
+  header.top h1 .sub { display: block; font-size: 13px; font-weight: 400; color: var(--muted); margin-top: 4px; }
+  .panel {
+    background: var(--turf-dark); border: 1px solid var(--line); border-radius: 4px;
+    padding: 16px 18px; margin-bottom: 18px; display: flex; gap: 20px; flex-wrap: wrap; align-items: flex-end;
+  }
+  .field { display: flex; flex-direction: column; gap: 6px; }
+  .field label { font-size: 11px; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+  .field input, .field select {
+    background: var(--turf); border: 1px solid var(--line); color: var(--chalk);
+    padding: 8px 10px; border-radius: 3px; font-size: 15px; width: 150px; height: 39px;
+  }
+  button.run {
+    background: var(--goal); color: var(--turf-dark); border: none; padding: 10px 20px;
+    border-radius: 3px; font-weight: 700; font-size: 14px; cursor: pointer; height: 39px;
+  }
+  button.run:disabled { opacity: 0.5; cursor: default; }
+  .status-line { font-size: 13px; color: var(--muted); margin-bottom: 8px; min-height: 18px; }
+  .status-line.error { color: #E8846B; }
+  .snapshot-badge {
+    display: inline-block; font-size: 11px; color: var(--muted); background: var(--turf-dark);
+    border: 1px solid var(--line); border-radius: 20px; padding: 3px 10px; margin-bottom: 18px;
+  }
+  .proxy-note {
+    font-size: 12px; color: var(--muted); margin-bottom: 20px; line-height: 1.6;
+    background: rgba(217,166,27,0.08); border: 1px solid rgba(217,166,27,0.3); border-radius: 4px; padding: 10px 12px;
+  }
+  section.highlight { margin-bottom: 34px; }
+  section.highlight h2 {
+    font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--goal);
+    margin: 0 0 12px; display: flex; align-items: center; gap: 8px;
+  }
+  section.highlight h2::before { content: ""; width: 8px; height: 8px; background: var(--goal); border-radius: 50%; display: inline-block; }
+  .flag-card {
+    background: linear-gradient(180deg, rgba(217,166,27,0.14), rgba(217,166,27,0.04));
+    border: 1px solid rgba(217,166,27,0.5); border-radius: 4px; padding: 16px 18px; margin-bottom: 10px;
+  }
+  .flag-card .matchup { font-size: 17px; font-weight: 700; margin-bottom: 8px; }
+  .flag-card .matchup .home-tag { color: var(--goal); font-size: 12px; font-weight: 700; margin-left: 6px; text-transform: uppercase; }
+  .empty-note { color: var(--muted); font-size: 14px; padding: 14px 0; }
+  section.slate h2 {
+    font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted);
+    margin: 0 0 12px; border-bottom: 1px solid var(--line); padding-bottom: 10px;
+  }
+  .game-row { border-bottom: 1px solid var(--line); padding: 16px 0; }
+  .game-row.flagged {
+    background: rgba(217,166,27,0.06); margin: 0 -18px; padding: 16px 18px;
+    border-radius: 4px; border-bottom: 1px solid rgba(217,166,27,0.3);
+  }
+  .matchup-line { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; flex-wrap: wrap; gap: 8px; }
+  .matchup-line .teams { font-size: 16px; font-weight: 600; }
+  .matchup-line .teams .at { color: var(--muted); font-weight: 400; margin: 0 6px; }
+  .badge { font-size: 11px; font-weight: 700; text-transform: uppercase; padding: 3px 9px; border-radius: 20px; letter-spacing: 0.03em; }
+  .badge.flag { background: var(--goal); color: var(--turf-dark); }
+  .badge.tbd { background: var(--leather); color: var(--chalk); opacity: 0.85; }
+  .stat-table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 6px; }
+  .stat-table th {
+    text-align: left; font-weight: 600; color: var(--muted); font-size: 11px;
+    text-transform: uppercase; padding: 4px 8px 6px 0; border-bottom: 1px solid var(--line);
+  }
+  .stat-table td { padding: 5px 8px 5px 0; border-bottom: 1px solid rgba(243,239,228,0.06); }
+  .stat-table td.num { font-weight: 700; }
+  .stat-table td.num.good { color: var(--goal); }
+  footer.disclaimer {
+    margin-top: 40px; padding-top: 18px; border-top: 1px solid var(--line);
+    font-size: 12px; color: var(--muted); line-height: 1.6;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <h1>NFL EPA/Dropback Gap Dashboard
+      <span class="sub">Same engine as the backtest: flags home games where the home starter's EPA/dropback beats the opponent's by your threshold</span>
+    </h1>
+  </header>
+
+  <div class="panel">
+    <div class="field">
+      <label for="dateInput">Game date</label>
+      <input type="date" id="dateInput">
+    </div>
+    <div class="field">
+      <label for="threshInput">Min EPA/dropback gap</label>
+      <input type="number" id="threshInput" value="0.10" step="0.01">
+    </div>
+    <div class="field">
+      <label for="logicInput">Trigger logic</label>
+      <select id="logicInput">
+        <option value="and">Season AND last-3</option>
+        <option value="or">Season OR last-3</option>
+      </select>
+    </div>
+    <button class="run" id="runBtn">Load slate</button>
+  </div>
+
+  <div class="status-line" id="statusLine"></div>
+  <div class="snapshot-badge" id="snapshotBadge">EPA snapshot: SNAPSHOT_DATE_PLACEHOLDER — through week SNAPSHOT_WEEK_PLACEHOLDER of SNAPSHOT_SEASON_PLACEHOLDER</div>
+
+  <div class="proxy-note">
+    <strong>Data source:</strong> EPA/dropback is computed from nflverse play-by-play by a scheduled GitHub job
+    (Tue/Wed/Fri) and read live from the repo. If that feed can't be reached, an embedded early-season snapshot is
+    used instead and the badge above says so. The schedule itself (dates, matchups) is
+    fetched live and is always current. Each team's "starter" is whoever had the most dropbacks for that team in
+    the most recent week with data; season and last-3 use only weeks through the snapshot.
+  </div>
+
+  <section class="highlight" id="highlightSection" style="display:none;">
+    <h2>Flagged games</h2>
+    <div id="highlightList"></div>
+  </section>
+
+  <section class="slate">
+    <h2>Full slate</h2>
+    <div id="slateList"></div>
+  </section>
+
+  <footer class="disclaimer">
+    Schedule: nflverse (raw.githubusercontent.com/nflverse/nfldata), fetched live. EPA/dropback: precomputed from
+    nflverse play-by-play, embedded as a static snapshot (see badge above for how current it is). This tool only
+    surfaces information based on public stats — it does not place, manage, or track any bets, and nothing here is
+    financial or betting advice. Verify starters and numbers yourself before acting on them, and bet only within
+    limits you've set for yourself.
+  </footer>
+</div>
+
+<script>
+const EMBEDDED_STATS ={"2026":{"1":{"ARI":{"J.Brissett":[9.0129,38]},"LAC":{"J.Herbert":[-5.6077,30]},"PIT":{"A.Rodgers":[-12.0851,42],"C.Johnston":[-1.8445,1]},"ATL":{"C.Rush":[-15.7645,26]},"IND":{"D.Jones":[-15.233,33]},"BAL":{"L.Jackson":[9.7768,26]},"BUF":{"J.Allen":[14.535,32]},"HOU":{"C.Stroud":[1.4964,41]},"CHI":{"C.Williams":[13.9253,31]},"CAR":{"B.Young":[10.4235,39],"K.Pickett":[-0.3811,1]},"CLE":{"D.Watson":[-9.835,27]},"JAX":{"T.Lawrence":[19.0215,24]},"DAL":{"D.Prescott":[10.3809,34]},"NYG":{"J.Dart":[21.9125,31]},"DEN":{"B.Nix":[-14.3814,32]},"KC":{"P.Mahomes":[-2.3018,29]},"MIN":{"K.Murray":[-4.4683,5],"C.Wentz":[4.9871,23]},"GB":{"J.Love":[-2.7036,46]},"MIA":{"M.Willis":[-9.2299,32]},"LV":{"K.Cousins":[0.3932,30]},"SEA":{"S.Darnold":[-2.0761,3],"D.Lock":[6.4446,23]},"NE":{"D.Maye":[-4.6214,36]},"DET":{"J.Goff":[0.7371,40]},"NO":{"T.Shough":[-0.982,61]},"NYJ":{"G.Smith":[9.7549,24]},"TEN":{"C.Ward":[-7.3513,35]},"LA":{"M.Stafford":[-11.2167,25],"S.Bennett":[0.1889,3]},"SF":{"B.Purdy":[4.8256,34]},"TB":{"B.Mayfield":[-7.9123,32]},"CIN":{"J.Burrow":[-2.627,36]},"WAS":{"J.Daniels":[3.9058,36]},"PHI":{"J.Hurts":[1.2734,28]}},"2":{"BUF":{"J.Allen":[15.0488,33]},"DET":{"J.Goff":[18.5763,42]}}}};
+
+const SNAPSHOT_SEASON = 2026;
+let SNAPSHOT_THROUGH_WEEK = 2; // embedded fallback only: week 1 complete, week 2 partial (Sept 19, 2026)
+const LIVE_STATS_URL = 'https://raw.githubusercontent.com/anthonygirton-cloud/NHL-SCOREBOARD/main/data/nfl/epa_' + SNAPSHOT_SEASON + '.json';
+let liveInfo = null; // set when the live file loads
+async function loadLiveStats() {
+  try {
+    const r = await fetch(LIVE_STATS_URL, { cache: 'no-store' });
+    if (!r.ok) return null;
+    const j = await r.json();
+    if (j && j[SNAPSHOT_SEASON]) { liveInfo = j; return j[SNAPSHOT_SEASON]; }
+  } catch (e) { /* fall back to embedded */ }
+  return null;
+}
+const GAMES_CSV = 'https://raw.githubusercontent.com/nflverse/nfldata/master/data/games.csv';
+
+function todayLocalISO() {
+  const d = new Date();
+  const tz = d.getTimezoneOffset();
+  const local = new Date(d.getTime() - tz * 60000);
+  return local.toISOString().slice(0, 10);
+}
+document.getElementById('dateInput').value = todayLocalISO();
+document.getElementById('snapshotBadge').textContent =
+  SNAPSHOT_THROUGH_WEEK > 0
+    ? `EPA snapshot: week 1 complete, week 2 partial (as of Sept 19, 2026) — ${SNAPSHOT_SEASON} season`
+    : `EPA snapshot: ${SNAPSHOT_SEASON} season hasn't started yet — no weeks of data available`;
+
+function parseCSV(text) {
+  const rows = []; let row = []; let field = ''; let inQuotes = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (inQuotes) {
+      if (c === '"') { if (text[i + 1] === '"') { field += '"'; i++; } else inQuotes = false; }
+      else field += c;
+    } else {
+      if (c === '"') inQuotes = true;
+      else if (c === ',') { row.push(field); field = ''; }
+      else if (c === '\n') { row.push(field); rows.push(row); row = []; field = ''; }
+      else if (c === '\r') { /* skip */ }
+      else field += c;
+    }
+  }
+  if (field.length || row.length) { row.push(field); rows.push(row); }
+  const header = rows[0].map(h => h.trim());
+  const records = rows.slice(1).filter(r => r.length === header.length).map(r => {
+    const obj = {}; header.forEach((h, idx) => obj[h] = r[idx]); return obj;
+  });
+  return { header, records };
+}
+
+function getWeekStarter(stats, week, team) {
+  const teamData = stats[week]?.[team];
+  if (!teamData) return null;
+  let best = null;
+  for (const [passer, d] of Object.entries(teamData)) {
+    if (!best || d[1] > best.dropbacks) best = { passer, epaSum: d[0], dropbacks: d[1] };
+  }
+  return best ? best.passer : null;
+}
+
+// Finds the most recent week <= maxWeek that has any data for this team, and returns its starter.
+function findPresumedStarter(stats, team, maxWeek) {
+  for (let w = maxWeek; w >= 1; w--) {
+    const s = getWeekStarter(stats, w, team);
+    if (s) return { passer: s, asOfWeek: w };
+  }
+  return null;
+}
+
+function seasonEPABefore(stats, team, passer, beforeWeek) {
+  let epaSum = 0, dropbacks = 0;
+  for (let w = 1; w < beforeWeek; w++) {
+    const d = stats[w]?.[team]?.[passer];
+    if (d) { epaSum += d[0]; dropbacks += d[1]; }
+  }
+  return dropbacks > 0 ? epaSum / dropbacks : null;
+}
+
+function recentEPABefore(stats, team, passer, beforeWeek, nWeeks) {
+  let epaSum = 0, dropbacks = 0, weeksUsed = 0;
+  for (let w = beforeWeek - 1; w >= 1 && weeksUsed < nWeeks; w--) {
+    const d = stats[w]?.[team]?.[passer];
+    if (d) { epaSum += d[0]; dropbacks += d[1]; weeksUsed++; }
+  }
+  return dropbacks > 0 ? epaSum / dropbacks : null;
+}
+
+function fmt(n, digits = 3) {
+  return (n === null || n === undefined || isNaN(n)) ? '—' : n.toFixed(digits);
+}
+
+async function loadSlate() {
+  const dateStr = document.getElementById('dateInput').value;
+  const threshold = parseFloat(document.getElementById('threshInput').value) || 0.10;
+  const logicMode = document.getElementById('logicInput').value;
+
+  const statusLine = document.getElementById('statusLine');
+  const runBtn = document.getElementById('runBtn');
+  const highlightSection = document.getElementById('highlightSection');
+  const highlightList = document.getElementById('highlightList');
+  const slateList = document.getElementById('slateList');
+
+  runBtn.disabled = true;
+  statusLine.className = 'status-line';
+  statusLine.textContent = 'Loading schedule…';
+  highlightList.innerHTML = '';
+  slateList.innerHTML = '';
+  highlightSection.style.display = 'none';
+
+  try {
+    let res;
+    try {
+      res = await fetch(GAMES_CSV);
+    } catch (networkErr) {
+      throw new Error(`Network/CORS error reaching the schedule file. (${networkErr.message})`);
+    }
+    if (!res.ok) throw new Error(`Schedule file request failed (${res.status}).`);
+    const gamesText = await res.text();
+    const todaysGames = parseCSV(gamesText).records.filter(g => g.gameday === dateStr);
+
+    if (todaysGames.length === 0) {
+      statusLine.textContent = 'No NFL games scheduled for this date.';
+      runBtn.disabled = false;
+      return;
+    }
+
+    const gameSeason = Number(todaysGames[0].season);
+    let stats = EMBEDDED_STATS[gameSeason];
+    if (gameSeason === SNAPSHOT_SEASON) {
+      const live = await loadLiveStats();
+      if (live) {
+        stats = live;
+        SNAPSHOT_THROUGH_WEEK = Math.max(...Object.keys(live).map(Number));
+        document.getElementById('snapshotBadge').textContent =
+          `Live EPA data: through week ${SNAPSHOT_THROUGH_WEEK} of ${SNAPSHOT_SEASON} (updated ${liveInfo.updated.slice(0, 10)})`;
+      } else {
+        document.getElementById('snapshotBadge').textContent =
+          `Live EPA feed unavailable — using embedded snapshot (week 1 complete, week 2 partial, Sept 19, 2026)`;
+      }
+    }
+
+    if (!stats) {
+      statusLine.className = 'status-line error';
+      statusLine.textContent = `No embedded EPA snapshot for season ${gameSeason} in this tool — try the backtest tool for past seasons, or ask to have this dashboard's snapshot regenerated.`;
+      runBtn.disabled = false;
+      return;
+    }
+
+    if (SNAPSHOT_THROUGH_WEEK === 0) {
+      statusLine.textContent = `Schedule loaded, but the ${gameSeason} season hasn't started yet — no EPA data exists until week 1 finishes. Showing the slate with starters/gaps unavailable.`;
+    } else {
+      statusLine.textContent = `Loaded ${todaysGames.length} game(s) for ${dateStr}.`;
+    }
+
+    const flagged = [];
+    const allRows = [];
+
+    for (const game of todaysGames) {
+      const week = Number(game.week);
+      const homeAbb = game.home_team, awayAbb = game.away_team;
+
+      const homeInfo = findPresumedStarter(stats, homeAbb, week - 1);
+      const awayInfo = findPresumedStarter(stats, awayAbb, week - 1);
+
+      let homeSeasonEPA = null, awaySeasonEPA = null, homeRecentEPA = null, awayRecentEPA = null;
+      if (homeInfo) {
+        homeSeasonEPA = seasonEPABefore(stats, homeAbb, homeInfo.passer, week);
+        homeRecentEPA = recentEPABefore(stats, homeAbb, homeInfo.passer, week, 3);
+      }
+      if (awayInfo) {
+        awaySeasonEPA = seasonEPABefore(stats, awayAbb, awayInfo.passer, week);
+        awayRecentEPA = recentEPABefore(stats, awayAbb, awayInfo.passer, week, 3);
+      }
+
+      const seasonGap = (homeSeasonEPA !== null && awaySeasonEPA !== null) ? (homeSeasonEPA - awaySeasonEPA) : null;
+      const recentGap = (homeRecentEPA !== null && awayRecentEPA !== null) ? (homeRecentEPA - awayRecentEPA) : null;
+
+      const qualifiesSeason = seasonGap !== null && seasonGap >= threshold;
+      const qualifiesRecent = recentGap !== null && recentGap >= threshold;
+      const isFlagged = logicMode === 'and' ? (qualifiesSeason && qualifiesRecent) : (qualifiesSeason || qualifiesRecent);
+
+      const row = {
+        homeAbb, awayAbb,
+        homeStarter: homeInfo?.passer || null,
+        awayStarter: awayInfo?.passer || null,
+        homeSeasonEPA, awaySeasonEPA, homeRecentEPA, awayRecentEPA,
+        seasonGap, recentGap, qualifiesSeason, qualifiesRecent, isFlagged
+      };
+      allRows.push(row);
+      if (isFlagged) flagged.push(row);
+    }
+
+    if (flagged.length > 0) {
+      highlightSection.style.display = 'block';
+      flagged.forEach(r => highlightList.appendChild(renderFlagCard(r)));
+    }
+    allRows.forEach(r => slateList.appendChild(renderGameRow(r)));
+
+  } catch (err) {
+    statusLine.className = 'status-line error';
+    statusLine.textContent = 'Could not load data: ' + err.message;
+  } finally {
+    runBtn.disabled = false;
+  }
+}
+
+function renderFlagCard(r) {
+  const div = document.createElement('div');
+  div.className = 'flag-card';
+  const which = [];
+  if (r.qualifiesSeason) which.push(`season ${fmt(r.seasonGap)}`);
+  if (r.qualifiesRecent) which.push(`last 3 ${fmt(r.recentGap)}`);
+  div.innerHTML = `
+    <div class="matchup">${r.awayAbb} @ ${r.homeAbb} <span class="home-tag">Home edge</span></div>
+    <div class="empty-note" style="padding:0 0 8px;">${r.homeStarter || 'Unknown'} (${r.homeAbb}) vs ${r.awayStarter || 'Unknown'} (${r.awayAbb})</div>
+    <table class="stat-table">
+      <tr><th></th><th>Season EPA/db</th><th>Last 3 EPA/db</th></tr>
+      <tr><td>${r.homeAbb}</td><td class="num good scoreboard-font">${fmt(r.homeSeasonEPA)}</td><td class="num good scoreboard-font">${fmt(r.homeRecentEPA)}</td></tr>
+      <tr><td>${r.awayAbb}</td><td class="num scoreboard-font">${fmt(r.awaySeasonEPA)}</td><td class="num scoreboard-font">${fmt(r.awayRecentEPA)}</td></tr>
+    </table>
+    <div class="empty-note" style="padding-top:6px;">Gap triggered on: ${which.join(', ')}</div>
+  `;
+  return div;
+}
+
+function renderGameRow(r) {
+  const div = document.createElement('div');
+  div.className = 'game-row' + (r.isFlagged ? ' flagged' : '');
+  div.innerHTML = `
+    <div class="matchup-line">
+      <div class="teams">${r.awayAbb}<span class="at">@</span>${r.homeAbb}</div>
+      ${r.isFlagged ? '<span class="badge flag">Flagged</span>' : (!r.homeStarter || !r.awayStarter ? '<span class="badge tbd">No EPA data yet</span>' : '')}
+    </div>
+    <table class="stat-table">
+      <tr><th></th><th>Presumed starter</th><th>Season EPA/db</th><th>Last 3 EPA/db</th></tr>
+      <tr>
+        <td>${r.homeAbb}</td><td>${r.homeStarter || '—'}</td>
+        <td class="num ${r.qualifiesSeason ? 'good' : ''} scoreboard-font">${fmt(r.homeSeasonEPA)}</td>
+        <td class="num ${r.qualifiesRecent ? 'good' : ''} scoreboard-font">${fmt(r.homeRecentEPA)}</td>
+      </tr>
+      <tr>
+        <td>${r.awayAbb}</td><td>${r.awayStarter || '—'}</td>
+        <td class="num scoreboard-font">${fmt(r.awaySeasonEPA)}</td>
+        <td class="num scoreboard-font">${fmt(r.awayRecentEPA)}</td>
+      </tr>
+    </table>
+  `;
+  return div;
+}
+
+document.getElementById('runBtn').addEventListener('click', loadSlate);
+</script>
+</body>
+</html>

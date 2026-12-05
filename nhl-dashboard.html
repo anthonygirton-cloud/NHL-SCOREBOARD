@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NHL Goalie Filter Dashboard (Live)</title>
+<style>
+  :root {
+    --ice: #0E2233; --ice-dark: #081726; --chalk: #EAF4FA;
+    --steel: #3E6B8A; --accent: #4FC3E8;
+    --line: rgba(234,244,250,0.14); --muted: rgba(234,244,250,0.6);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--ice); color: var(--chalk);
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    min-height: 100vh;
+  }
+  .scoreboard-font { font-family: 'Courier New', Consolas, monospace; font-variant-numeric: tabular-nums; }
+  .wrap { max-width: 940px; margin: 0 auto; padding: 28px 20px 80px; }
+  header.top {
+    display: flex; align-items: baseline; justify-content: space-between; gap: 16px;
+    padding-bottom: 18px; margin-bottom: 22px; border-bottom: 3px solid var(--accent); flex-wrap: wrap;
+  }
+  header.top h1 { margin: 0; font-size: 24px; font-weight: 700; letter-spacing: -0.01em; }
+  header.top h1 .sub { display: block; font-size: 13px; font-weight: 400; color: var(--muted); margin-top: 4px; }
+  .panel {
+    background: var(--ice-dark); border: 1px solid var(--line); border-radius: 4px;
+    padding: 16px 18px; margin-bottom: 18px; display: flex; gap: 20px; flex-wrap: wrap; align-items: flex-end;
+  }
+  .field { display: flex; flex-direction: column; gap: 6px; }
+  .field label { font-size: 11px; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+  .field input {
+    background: var(--ice); border: 1px solid var(--line); color: var(--chalk);
+    padding: 8px 10px; border-radius: 3px; font-size: 15px; width: 150px; height: 39px;
+  }
+  button.run {
+    background: var(--accent); color: var(--ice-dark); border: none; padding: 10px 20px;
+    border-radius: 3px; font-weight: 700; font-size: 14px; cursor: pointer; height: 39px;
+  }
+  button.run:disabled { opacity: 0.5; cursor: default; }
+  .status-line { font-size: 13px; color: var(--muted); margin-bottom: 18px; min-height: 18px; }
+  .status-line.error { color: #E8846B; }
+  .snapshot-badge { display:inline-block; font-size:11px; color:var(--muted); background:var(--ice-dark); border:1px solid var(--line); border-radius:20px; padding:3px 10px; margin-bottom:18px; }
+  .proxy-note {
+    font-size: 12px; color: var(--muted); margin-bottom: 20px; line-height: 1.6;
+    background: rgba(79,195,232,0.08); border: 1px solid rgba(79,195,232,0.25); border-radius: 4px; padding: 10px 12px;
+  }
+  section.highlight { margin-bottom: 34px; }
+  section.highlight h2 {
+    font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--accent);
+    margin: 0 0 12px; display: flex; align-items: center; gap: 8px;
+  }
+  section.highlight h2::before { content: ""; width: 8px; height: 8px; background: var(--accent); border-radius: 50%; display: inline-block; }
+  .flag-card {
+    background: linear-gradient(180deg, rgba(79,195,232,0.14), rgba(79,195,232,0.04));
+    border: 1px solid rgba(79,195,232,0.5); border-radius: 4px; padding: 16px 18px; margin-bottom: 10px;
+  }
+  .flag-card .matchup { font-size: 17px; font-weight: 700; margin-bottom: 8px; }
+  .flag-card .matchup .home-tag { color: var(--accent); font-size: 12px; font-weight: 700; margin-left: 6px; text-transform: uppercase; }
+  .empty-note { color: var(--muted); font-size: 14px; padding: 14px 0; }
+  section.slate h2 {
+    font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted);
+    margin: 0 0 12px; border-bottom: 1px solid var(--line); padding-bottom: 10px;
+  }
+  .game-row { border-bottom: 1px solid var(--line); padding: 16px 0; }
+  .game-row.flagged {
+    background: rgba(79,195,232,0.06); margin: 0 -18px; padding: 16px 18px;
+    border-radius: 4px; border-bottom: 1px solid rgba(79,195,232,0.3);
+  }
+  .matchup-line { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; flex-wrap: wrap; gap: 8px; }
+  .matchup-line .teams { font-size: 16px; font-weight: 600; }
+  .matchup-line .teams .at { color: var(--muted); font-weight: 400; margin: 0 6px; }
+  .badge { font-size: 11px; font-weight: 700; text-transform: uppercase; padding: 3px 9px; border-radius: 20px; letter-spacing: 0.03em; }
+  .badge.flag { background: var(--accent); color: var(--ice-dark); }
+  .badge.tbd { background: var(--steel); color: var(--chalk); opacity: 0.85; }
+  table.stat-table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 6px; }
+  table.stat-table th {
+    text-align: left; font-weight: 600; color: var(--muted); font-size: 11px;
+    text-transform: uppercase; padding: 4px 8px 6px 0; border-bottom: 1px solid var(--line);
+  }
+  table.stat-table td { padding: 5px 8px 5px 0; border-bottom: 1px solid rgba(234,244,250,0.06); }
+  table.stat-table td.num { font-weight: 700; }
+  table.stat-table td.num.good { color: var(--accent); }
+  footer.disclaimer {
+    margin-top: 40px; padding-top: 18px; border-top: 1px solid var(--line);
+    font-size: 12px; color: var(--muted); line-height: 1.6;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <h1>NHL Goalie Filter Dashboard (Live)
+      <span class="sub">Home/road save% split, recent form, and rest edge — fetched live each time you load the slate</span>
+    </h1>
+  </header>
+
+  <div class="panel">
+    <div class="field">
+      <label for="dateInput">Game date</label>
+      <input type="date" id="dateInput">
+    </div>
+    <div class="field">
+      <label for="splitThreshInput">Min home/road save% gap</label>
+      <input type="number" id="splitThreshInput" step="0.005" value="0.02">
+    </div>
+    <div class="field">
+      <label for="recentThreshInput">Min recent save% gap</label>
+      <input type="number" id="recentThreshInput" step="0.005" value="0.03">
+    </div>
+    <div class="field">
+      <label for="restThreshInput">Min rest-day edge</label>
+      <input type="number" id="restThreshInput" step="1" value="1">
+    </div>
+    <button class="run" id="runBtn">Load slate</button>
+  </div>
+
+  <div class="status-line" id="statusLine"></div>
+  <div class="snapshot-badge" id="snapshotBadge"></div>
+
+  <div class="proxy-note">
+    <strong>Data sources:</strong> schedule, scores, and rest days load live from a community mirror of the NHL's
+    official API (github.com/anthonygirton-cloud/NHL-SCOREBOARD), refreshed every ~5 minutes. That mirror only keeps
+    goalie boxscores for about a day, so the season's goalie save% history is <strong>embedded as a snapshot</strong>
+    recovered from the mirror's git history (see the badge above for how current it is). Games newer than the
+    snapshot are added live when the mirror still has them, but anything that falls in the gap will be missing until
+    the snapshot is refreshed — ask for a refresh every week or so. This is a third-party project, not official.
+    All three filters (split, recent form, rest) must pass together to flag a game.
+  </div>
+
+  <section class="highlight" id="highlightSection" style="display:none;">
+    <h2>Flagged games</h2>
+    <div id="highlightList"></div>
+  </section>
+
+  <section class="slate">
+    <h2>Full slate</h2>
+    <div id="slateList"></div>
+  </section>
+
+  <footer class="disclaimer">
+    Schedule/scores/goalie stats: github.com/anthonygirton-cloud/NHL-SCOREBOARD, itself a verbatim mirror
+    of api-web.nhle.com (the NHL's own official public API). This tool only surfaces information based
+    on public stats — it does not place, manage, or track any bets, and nothing here is financial or
+    betting advice. Verify starters and numbers yourself before acting on them, and bet only within
+    limits you've set for yourself.
+  </footer>
+</div>
+
+<script>
+const DATA_BASE = 'https://raw.githubusercontent.com/anthonygirton-cloud/NHL-SCOREBOARD/main';
+const SEASON = 20262027;
+// Goalie history recovered from the source repo's git history (its live branch only keeps ~1 day of boxscores).
+const EMBEDDED_STATS = {"WSH":{"games":[{"date":"2026-10-02","isHome":false,"savePct":0.939394,"id":2026020018},{"date":"2026-10-03","isHome":false,"savePct":0.931034,"id":2026020024},{"date":"2026-10-07","isHome":true,"savePct":0.9,"id":2026020053},{"date":"2026-10-09","isHome":true,"savePct":0.954545,"id":2026020067},{"date":"2026-10-11","isHome":true,"savePct":0.814815,"id":2026020084},{"date":"2026-10-13","isHome":false,"savePct":0.911765,"id":2026020093},{"date":"2026-10-14","isHome":true,"savePct":0.862069,"id":2026020106},{"date":"2026-10-17","isHome":true,"savePct":0.935484,"id":2026020121}]},"NJD":{"games":[{"date":"2026-10-01","isHome":true,"savePct":0.92,"id":2026020009},{"date":"2026-10-03","isHome":false,"savePct":0.8125,"id":2026020029},{"date":"2026-10-06","isHome":true,"savePct":0.83871,"id":2026020047},{"date":"2026-10-10","isHome":true,"savePct":0.952381,"id":2026020071},{"date":"2026-10-12","isHome":true,"savePct":0.842105,"id":2026020088},{"date":"2026-10-13","isHome":false,"savePct":0.851852,"id":2026020090},{"date":"2026-10-15","isHome":true,"savePct":0.947368,"id":2026020113},{"date":"2026-10-17","isHome":false,"savePct":0.84,"id":2026020121}]},"OTT":{"games":[{"date":"2026-10-03","isHome":false,"savePct":0.931034,"id":2026020023},{"date":"2026-10-05","isHome":false,"savePct":1,"id":2026020041},{"date":"2026-10-06","isHome":false,"savePct":0.885714,"id":2026020046},{"date":"2026-10-08","isHome":true,"savePct":0.965517,"id":2026020059},{"date":"2026-10-10","isHome":true,"savePct":0.888889,"id":2026020076},{"date":"2026-10-12","isHome":false,"savePct":0.966667,"id":2026020088},{"date":"2026-10-13","isHome":true,"savePct":0.730769,"id":2026020096},{"date":"2026-10-15","isHome":true,"savePct":0.952381,"id":2026020109}]},"NYI":{"games":[{"date":"2026-09-30","isHome":false,"savePct":0.923077,"id":2026020008},{"date":"2026-10-03","isHome":true,"savePct":1,"id":2026020029},{"date":"2026-10-06","isHome":false,"savePct":0.863636,"id":2026020048},{"date":"2026-10-08","isHome":true,"savePct":0.956522,"id":2026020062},{"date":"2026-10-10","isHome":true,"savePct":0.84,"id":2026020081},{"date":"2026-10-13","isHome":true,"savePct":0.923077,"id":2026020097},{"date":"2026-10-15","isHome":false,"savePct":0.95,"id":2026020109}]},"COL":{"games":[{"date":"2026-09-30","isHome":true,"savePct":0.870968,"id":2026020007},{"date":"2026-10-03","isHome":true,"savePct":0.961538,"id":2026020032},{"date":"2026-10-07","isHome":false,"savePct":0.842105,"id":2026020054},{"date":"2026-10-08","isHome":false,"savePct":0.896552,"id":2026020064},{"date":"2026-10-10","isHome":true,"savePct":0.772727,"id":2026020080},{"date":"2026-10-13","isHome":false,"savePct":0.923077,"id":2026020100},{"date":"2026-10-14","isHome":true,"savePct":0.909091,"id":2026020107},{"date":"2026-10-16","isHome":true,"savePct":0.9375,"id":2026020119}]},"PIT":{"games":[{"date":"2026-09-30","isHome":false,"savePct":1,"id":2026020006},{"date":"2026-10-03","isHome":true,"savePct":0.8,"id":2026020026},{"date":"2026-10-05","isHome":true,"savePct":0.914286,"id":2026020042},{"date":"2026-10-07","isHome":false,"savePct":0.814815,"id":2026020053},{"date":"2026-10-09","isHome":false,"savePct":0.957447,"id":2026020068},{"date":"2026-10-10","isHome":true,"savePct":0.96,"id":2026020077},{"date":"2026-10-13","isHome":false,"savePct":0.789474,"id":2026020098},{"date":"2026-10-16","isHome":false,"savePct":0.84375,"id":2026020119}]},"ANA":{"games":[{"date":"2026-10-02","isHome":false,"savePct":0.9,"id":2026020021},{"date":"2026-10-04","isHome":true,"savePct":0.935484,"id":2026020037},{"date":"2026-10-07","isHome":true,"savePct":0.705882,"id":2026020055},{"date":"2026-10-09","isHome":false,"savePct":0.941176,"id":2026020069},{"date":"2026-10-10","isHome":false,"savePct":0.931034,"id":2026020082},{"date":"2026-10-13","isHome":true,"savePct":0.914286,"id":2026020103},{"date":"2026-10-16","isHome":true,"savePct":0.818182,"id":2026020120}]},"BOS":{"games":[{"date":"2026-09-29","isHome":true,"savePct":1,"id":2026020003},{"date":"2026-10-02","isHome":false,"savePct":0.909091,"id":2026020019},{"date":"2026-10-03","isHome":false,"savePct":0.896552,"id":2026020031},{"date":"2026-10-05","isHome":true,"savePct":0.833333,"id":2026020041},{"date":"2026-10-08","isHome":true,"savePct":0.972973,"id":2026020056},{"date":"2026-10-10","isHome":true,"savePct":0.933333,"id":2026020070},{"date":"2026-10-13","isHome":false,"savePct":0.921053,"id":2026020105},{"date":"2026-10-16","isHome":false,"savePct":0.928571,"id":2026020120}]},"TOR":{"games":[{"date":"2026-09-29","isHome":true,"savePct":0.875,"id":2026020002},{"date":"2026-09-30","isHome":true,"savePct":0.962963,"id":2026020008},{"date":"2026-10-03","isHome":true,"savePct":0.896552,"id":2026020023},{"date":"2026-10-06","isHome":true,"savePct":0.84,"id":2026020044},{"date":"2026-10-08","isHome":false,"savePct":0.930233,"id":2026020065},{"date":"2026-10-10","isHome":false,"savePct":0.909091,"id":2026020080},{"date":"2026-10-13","isHome":false,"savePct":0.821429,"id":2026020102},{"date":"2026-10-15","isHome":true,"savePct":0.857143,"id":2026020108}]},"BUF":{"games":[{"date":"2026-10-01","isHome":false,"savePct":0.772727,"id":2026020011},{"date":"2026-10-03","isHome":true,"savePct":0.8,"id":2026020022},{"date":"2026-10-06","isHome":true,"savePct":0.9,"id":2026020049},{"date":"2026-10-08","isHome":true,"savePct":0.777778,"id":2026020057},{"date":"2026-10-10","isHome":true,"savePct":0.866667,"id":2026020074},{"date":"2026-10-12","isHome":true,"savePct":0.777778,"id":2026020087},{"date":"2026-10-13","isHome":false,"savePct":0.921053,"id":2026020092},{"date":"2026-10-15","isHome":false,"savePct":0.866667,"id":2026020108}]},"DET":{"games":[{"date":"2026-10-02","isHome":true,"savePct":0.95,"id":2026020017},{"date":"2026-10-04","isHome":true,"savePct":0.888889,"id":2026020035},{"date":"2026-10-06","isHome":true,"savePct":0.88,"id":2026020046},{"date":"2026-10-09","isHome":true,"savePct":0.666667,"id":2026020066},{"date":"2026-10-10","isHome":false,"savePct":1,"id":2026020075},{"date":"2026-10-13","isHome":true,"savePct":0.864865,"id":2026020090},{"date":"2026-10-15","isHome":true,"savePct":0.944444,"id":2026020110}]},"PHI":{"games":[{"date":"2026-09-30","isHome":true,"savePct":0.815789,"id":2026020006},{"date":"2026-10-01","isHome":false,"savePct":0.931818,"id":2026020009},{"date":"2026-10-03","isHome":true,"savePct":0.925,"id":2026020025},{"date":"2026-10-05","isHome":false,"savePct":0.914286,"id":2026020040},{"date":"2026-10-08","isHome":false,"savePct":0.923077,"id":2026020059},{"date":"2026-10-10","isHome":false,"savePct":0.84375,"id":2026020070},{"date":"2026-10-11","isHome":true,"savePct":0.866667,"id":2026020086},{"date":"2026-10-13","isHome":true,"savePct":0.935484,"id":2026020094},{"date":"2026-10-15","isHome":false,"savePct":0.923077,"id":2026020110}]},"TBL":{"games":[{"date":"2026-10-01","isHome":false,"savePct":0.833333,"id":2026020010},{"date":"2026-10-03","isHome":true,"savePct":0.952381,"id":2026020024},{"date":"2026-10-05","isHome":true,"savePct":0.933333,"id":2026020040},{"date":"2026-10-08","isHome":true,"savePct":0.944444,"id":2026020060},{"date":"2026-10-10","isHome":false,"savePct":0.869565,"id":2026020081},{"date":"2026-10-13","isHome":false,"savePct":0.863636,"id":2026020095},{"date":"2026-10-15","isHome":true,"savePct":0.888889,"id":2026020111}]},"SEA":{"games":[{"date":"2026-10-01","isHome":false,"savePct":0.96,"id":2026020014},{"date":"2026-10-03","isHome":false,"savePct":0.916667,"id":2026020028},{"date":"2026-10-04","isHome":true,"savePct":0.969697,"id":2026020038},{"date":"2026-10-06","isHome":true,"savePct":0.761905,"id":2026020051},{"date":"2026-10-09","isHome":false,"savePct":0.925,"id":2026020066},{"date":"2026-10-11","isHome":false,"savePct":0.916667,"id":2026020084},{"date":"2026-10-13","isHome":false,"savePct":0.923077,"id":2026020094},{"date":"2026-10-15","isHome":false,"savePct":0.885714,"id":2026020111}]},"NYR":{"games":[{"date":"2026-09-29","isHome":false,"savePct":0.909091,"id":2026020003},{"date":"2026-10-01","isHome":true,"savePct":0.958333,"id":2026020010},{"date":"2026-10-02","isHome":false,"savePct":1,"id":2026020017},{"date":"2026-10-04","isHome":true,"savePct":0.933333,"id":2026020036},{"date":"2026-10-06","isHome":true,"savePct":0.894737,"id":2026020048},{"date":"2026-10-09","isHome":false,"savePct":0.928571,"id":2026020067},{"date":"2026-10-11","isHome":true,"savePct":0.904762,"id":2026020085},{"date":"2026-10-13","isHome":true,"savePct":0.961538,"id":2026020095},{"date":"2026-10-15","isHome":false,"savePct":0.692308,"id":2026020113}]},"CHI":{"games":[{"date":"2026-09-29","isHome":false,"savePct":0.888889,"id":2026020005},{"date":"2026-10-01","isHome":false,"savePct":0.8125,"id":2026020013},{"date":"2026-10-03","isHome":false,"savePct":0.857143,"id":2026020022},{"date":"2026-10-06","isHome":true,"savePct":0.925926,"id":2026020050},{"date":"2026-10-08","isHome":false,"savePct":0.833333,"id":2026020062},{"date":"2026-10-10","isHome":true,"savePct":0.871795,"id":2026020078},{"date":"2026-10-13","isHome":true,"savePct":0.888889,"id":2026020098},{"date":"2026-10-15","isHome":true,"savePct":0.911765,"id":2026020114}]},"WPG":{"games":[{"date":"2026-10-02","isHome":true,"savePct":0.866667,"id":2026020019},{"date":"2026-10-04","isHome":false,"savePct":0.944444,"id":2026020035},{"date":"2026-10-05","isHome":false,"savePct":0.935484,"id":2026020042},{"date":"2026-10-07","isHome":true,"savePct":0.941176,"id":2026020054},{"date":"2026-10-09","isHome":true,"savePct":0.75,"id":2026020069},{"date":"2026-10-13","isHome":true,"savePct":0.904762,"id":2026020099},{"date":"2026-10-15","isHome":false,"savePct":0.857143,"id":2026020114}]},"MIN":{"games":[{"date":"2026-10-01","isHome":false,"savePct":0.95,"id":2026020012},{"date":"2026-10-03","isHome":true,"savePct":0.962963,"id":2026020031},{"date":"2026-10-06","isHome":false,"savePct":0.892857,"id":2026020049},{"date":"2026-10-08","isHome":false,"savePct":0.914286,"id":2026020060},{"date":"2026-10-10","isHome":false,"savePct":0.966667,"id":2026020073},{"date":"2026-10-12","isHome":true,"savePct":0.913043,"id":2026020089},{"date":"2026-10-13","isHome":false,"savePct":0.8,"id":2026020099},{"date":"2026-10-15","isHome":true,"savePct":0.846154,"id":2026020116}]},"STL":{"games":[{"date":"2026-10-02","isHome":false,"savePct":1,"id":2026020020},{"date":"2026-10-03","isHome":false,"savePct":0.833333,"id":2026020032},{"date":"2026-10-06","isHome":false,"savePct":0.894737,"id":2026020050},{"date":"2026-10-08","isHome":true,"savePct":0.888889,"id":2026020063},{"date":"2026-10-10","isHome":true,"savePct":0.869565,"id":2026020079},{"date":"2026-10-13","isHome":false,"savePct":0.888889,"id":2026020096},{"date":"2026-10-15","isHome":false,"savePct":0.871795,"id":2026020116}]},"EDM":{"games":[{"date":"2026-09-29","isHome":true,"savePct":0.73913,"id":2026020004},{"date":"2026-10-01","isHome":false,"savePct":0.681818,"id":2026020015},{"date":"2026-10-03","isHome":true,"savePct":0.95,"id":2026020028},{"date":"2026-10-07","isHome":false,"savePct":0.935484,"id":2026020055},{"date":"2026-10-10","isHome":false,"savePct":0.95,"id":2026020072},{"date":"2026-10-13","isHome":false,"savePct":0.975,"id":2026020104},{"date":"2026-10-15","isHome":true,"savePct":0.875,"id":2026020117}]},"UTA":{"games":[{"date":"2026-10-01","isHome":true,"savePct":1,"id":2026020013},{"date":"2026-10-03","isHome":false,"savePct":0.944444,"id":2026020027},{"date":"2026-10-04","isHome":false,"savePct":0.857143,"id":2026020036},{"date":"2026-10-06","isHome":false,"savePct":0.909091,"id":2026020047},{"date":"2026-10-08","isHome":false,"savePct":0.625,"id":2026020056},{"date":"2026-10-10","isHome":false,"savePct":0.958333,"id":2026020074},{"date":"2026-10-13","isHome":true,"savePct":0.846154,"id":2026020102},{"date":"2026-10-15","isHome":false,"savePct":0.916667,"id":2026020117}]},"FLA":{"games":[{"date":"2026-09-29","isHome":false,"savePct":1,"id":2026020001},{"date":"2026-10-01","isHome":false,"savePct":0.875,"id":2026020016},{"date":"2026-10-04","isHome":false,"savePct":0.85,"id":2026020037},{"date":"2026-10-06","isHome":false,"savePct":0.95,"id":2026020052},{"date":"2026-10-10","isHome":true,"savePct":0.892857,"id":2026020073},{"date":"2026-10-12","isHome":false,"savePct":0.818182,"id":2026020087},{"date":"2026-10-13","isHome":false,"savePct":0.888889,"id":2026020091},{"date":"2026-10-15","isHome":true,"savePct":0.888889,"id":2026020112}]},"VAN":{"games":[{"date":"2026-09-29","isHome":false,"savePct":0.864865,"id":2026020004},{"date":"2026-10-01","isHome":true,"savePct":0.65,"id":2026020015},{"date":"2026-10-03","isHome":true,"savePct":0.958333,"id":2026020033},{"date":"2026-10-04","isHome":true,"savePct":0.892857,"id":2026020039},{"date":"2026-10-08","isHome":false,"savePct":0.666667,"id":2026020061},{"date":"2026-10-10","isHome":false,"savePct":0.911765,"id":2026020071},{"date":"2026-10-11","isHome":false,"savePct":0.76,"id":2026020085},{"date":"2026-10-13","isHome":false,"savePct":0.921053,"id":2026020097},{"date":"2026-10-15","isHome":false,"savePct":0.923077,"id":2026020112}]},"NSH":{"games":[{"date":"2026-10-01","isHome":true,"savePct":0.9,"id":2026020012},{"date":"2026-10-03","isHome":true,"savePct":0.966667,"id":2026020030},{"date":"2026-10-06","isHome":false,"savePct":0.864865,"id":2026020044},{"date":"2026-10-08","isHome":false,"savePct":0.939394,"id":2026020058},{"date":"2026-10-10","isHome":false,"savePct":0.9,"id":2026020076},{"date":"2026-10-13","isHome":true,"savePct":0.8,"id":2026020101},{"date":"2026-10-15","isHome":true,"savePct":0.9375,"id":2026020115}]},"SJS":{"games":[{"date":"2026-10-01","isHome":true,"savePct":0.884615,"id":2026020016},{"date":"2026-10-03","isHome":true,"savePct":0.885714,"id":2026020034},{"date":"2026-10-05","isHome":false,"savePct":0.807692,"id":2026020043},{"date":"2026-10-08","isHome":false,"savePct":0.923077,"id":2026020063},{"date":"2026-10-10","isHome":true,"savePct":0.85,"id":2026020072},{"date":"2026-10-13","isHome":true,"savePct":0.8,"id":2026020105},{"date":"2026-10-15","isHome":false,"savePct":0.941176,"id":2026020115}]},"VGK":{"games":[{"date":"2026-09-29","isHome":true,"savePct":0.923077,"id":2026020005},{"date":"2026-10-02","isHome":true,"savePct":0.8,"id":2026020021},{"date":"2026-10-04","isHome":false,"savePct":0.9,"id":2026020039},{"date":"2026-10-06","isHome":false,"savePct":0.925926,"id":2026020051},{"date":"2026-10-08","isHome":true,"savePct":0.875,"id":2026020065},{"date":"2026-10-10","isHome":true,"savePct":0.962963,"id":2026020083},{"date":"2026-10-12","isHome":false,"savePct":0.888889,"id":2026020089},{"date":"2026-10-13","isHome":false,"savePct":0.928571,"id":2026020101},{"date":"2026-10-15","isHome":true,"savePct":0.933333,"id":2026020118}]},"CGY":{"games":[{"date":"2026-10-01","isHome":true,"savePct":0.8125,"id":2026020014},{"date":"2026-10-03","isHome":false,"savePct":0.88,"id":2026020033},{"date":"2026-10-04","isHome":false,"savePct":0.777778,"id":2026020038},{"date":"2026-10-08","isHome":true,"savePct":0.766667,"id":2026020064},{"date":"2026-10-10","isHome":true,"savePct":0.857143,"id":2026020082},{"date":"2026-10-13","isHome":false,"savePct":0.92,"id":2026020103},{"date":"2026-10-15","isHome":false,"savePct":0.818182,"id":2026020118}]},"DAL":{"games":[{"date":"2026-10-02","isHome":true,"savePct":0.909091,"id":2026020020},{"date":"2026-10-03","isHome":false,"savePct":0.923077,"id":2026020030},{"date":"2026-10-05","isHome":true,"savePct":1,"id":2026020043},{"date":"2026-10-08","isHome":false,"savePct":1,"id":2026020057},{"date":"2026-10-10","isHome":false,"savePct":0.952381,"id":2026020077},{"date":"2026-10-13","isHome":true,"savePct":0.88,"id":2026020100},{"date":"2026-10-14","isHome":false,"savePct":0.925926,"id":2026020107}]},"MTL":{"games":[{"date":"2026-09-29","isHome":false,"savePct":0.928571,"id":2026020002},{"date":"2026-10-03","isHome":false,"savePct":0.8,"id":2026020026},{"date":"2026-10-06","isHome":true,"savePct":0.84375,"id":2026020045},{"date":"2026-10-08","isHome":true,"savePct":0.833333,"id":2026020058},{"date":"2026-10-10","isHome":true,"savePct":1,"id":2026020075},{"date":"2026-10-13","isHome":true,"savePct":0.8125,"id":2026020092},{"date":"2026-10-14","isHome":false,"savePct":0.791667,"id":2026020106}]},"LAK":{"games":[{"date":"2026-09-30","isHome":false,"savePct":0.724138,"id":2026020007},{"date":"2026-10-03","isHome":false,"savePct":0.8,"id":2026020034},{"date":"2026-10-06","isHome":true,"savePct":0.933333,"id":2026020052},{"date":"2026-10-10","isHome":false,"savePct":0.9375,"id":2026020083},{"date":"2026-10-13","isHome":true,"savePct":0.571429,"id":2026020104}]},"CBJ":{"games":[{"date":"2026-10-01","isHome":true,"savePct":0.884615,"id":2026020011},{"date":"2026-10-03","isHome":true,"savePct":0.870968,"id":2026020027},{"date":"2026-10-09","isHome":true,"savePct":0.909091,"id":2026020068},{"date":"2026-10-10","isHome":false,"savePct":0.846154,"id":2026020079},{"date":"2026-10-13","isHome":true,"savePct":0.73913,"id":2026020091}]},"CAR":{"games":[{"date":"2026-09-29","isHome":true,"savePct":0.95,"id":2026020001},{"date":"2026-10-02","isHome":true,"savePct":0.814815,"id":2026020018},{"date":"2026-10-03","isHome":false,"savePct":0.888889,"id":2026020025},{"date":"2026-10-06","isHome":false,"savePct":0.8,"id":2026020045},{"date":"2026-10-08","isHome":true,"savePct":0.9,"id":2026020061},{"date":"2026-10-10","isHome":false,"savePct":0.923077,"id":2026020078},{"date":"2026-10-11","isHome":false,"savePct":0.947368,"id":2026020086},{"date":"2026-10-13","isHome":true,"savePct":0.909091,"id":2026020093}]}};
+const SNAPSHOT_LABEL = 'regular-season games through Oct 17, 2026 (121 games, all 32 teams)';
+const embeddedById = {};
+for (const [team, d] of Object.entries(EMBEDDED_STATS)) {
+  for (const g of d.games) embeddedById[team + ':' + g.id] = g;
+}
+
+const boxscoreCache = {};
+const seasonFileCache = {};
+let manifestCache = null;
+
+async function fetchJSON(url) {
+  let res;
+  try {
+    res = await fetch(url);
+  } catch (networkErr) {
+    throw new Error(`Network/CORS error reaching ${url}. (${networkErr.message})`);
+  }
+  if (!res.ok) throw new Error(`Request failed (${res.status}) for ${url}`);
+  return res.json();
+}
+
+async function getManifest() {
+  if (manifestCache) return manifestCache;
+  try {
+    manifestCache = await fetchJSON(`${DATA_BASE}/data/manifest.json`);
+  } catch (e) {
+    // Source mirror unreachable: fall back to the embedded snapshot only.
+    manifestCache = { offline: true, files: {}, seasons: { teams: [] }, error: e.message };
+  }
+  return manifestCache;
+}
+
+async function getScoreForDate(dateStr) {
+  // Try live window first, then archive.
+  try {
+    return await fetchJSON(`${DATA_BASE}/data/score-${dateStr}.json`);
+  } catch (e) {
+    return await fetchJSON(`${DATA_BASE}/data/archive/score-${dateStr}.json`);
+  }
+}
+
+// The source only publishes day-by-day score files a few days ahead. For any other date,
+// build the slate from every team's season schedule file instead.
+async function getGamesFromSchedules(dateStr, manifest) {
+  const teams = (manifest.seasons && manifest.seasons.teams) || [];
+  const files = await Promise.all(teams.map(t => getSeasonFile(t).catch(() => null)));
+  const byId = {};
+  for (const f of files) {
+    if (!f) continue;
+    for (const g of (f.games || [])) {
+      if (g.gameType === 2 && g.gameDate === dateStr) byId[g.id] = g;
+    }
+  }
+  return Object.values(byId);
+}
+
+function getEmbeddedGamesForDate(dateStr) {
+  const byId = {};
+  for (const [team, d] of Object.entries(EMBEDDED_STATS)) {
+    for (const g of d.games) {
+      if (g.date !== dateStr) continue;
+      const e = byId[g.id] || (byId[g.id] = {});
+      if (g.isHome) e.home = team; else e.away = team;
+    }
+  }
+  return Object.values(byId).filter(e => e.home && e.away)
+    .map(e => ({ homeTeam: { abbrev: e.home }, awayTeam: { abbrev: e.away } }));
+}
+
+async function getGamesForDate(dateStr, manifest) {
+  if (manifest.offline) return getEmbeddedGamesForDate(dateStr);
+  try {
+    const scoreData = await getScoreForDate(dateStr);
+    if (scoreData.games && scoreData.games.length) return scoreData.games;
+  } catch (e) { /* no score file for this date; fall through to schedules */ }
+  return getGamesFromSchedules(dateStr, manifest);
+}
+
+async function getSeasonFile(teamAbbrev) {
+  if (seasonFileCache[teamAbbrev]) return seasonFileCache[teamAbbrev];
+  const data = await fetchJSON(`${DATA_BASE}/data/seasons/${SEASON}/${teamAbbrev}.json`);
+  seasonFileCache[teamAbbrev] = data;
+  return data;
+}
+
+async function getBoxscore(gameId) {
+  if (boxscoreCache[gameId] !== undefined) return boxscoreCache[gameId];
+  try {
+    const data = await fetchJSON(`${DATA_BASE}/data/games/${gameId}-boxscore.json`);
+    boxscoreCache[gameId] = data;
+    return data;
+  } catch (e) {
+    boxscoreCache[gameId] = null;
+    return null;
+  }
+}
+
+function daysBetween(dateA, dateB) {
+  return Math.round((new Date(dateA) - new Date(dateB)) / 86400000);
+}
+
+async function buildTeamGoalieHistory(teamAbbrev, beforeDate, manifest) {
+  if (manifest.offline) {
+    const past = ((EMBEDDED_STATS[teamAbbrev] || {}).games || [])
+      .filter(g => g.date < beforeDate)
+      .sort((a, b) => a.date < b.date ? -1 : 1);
+    const last = past.length ? past[past.length - 1] : null;
+    return {
+      history: past.map(g => ({ date: g.date, isHome: g.isHome, savePct: g.savePct })),
+      restDays: last ? daysBetween(beforeDate, last.date) : null
+    };
+  }
+  const seasonFile = await getSeasonFile(teamAbbrev);
+  const availableBoxIds = new Set(
+    Object.keys(manifest.files).filter(k => k.startsWith('box:')).map(k => k.split(':')[1])
+  );
+
+  const pastGames = (seasonFile.games || [])
+    .filter(g => g.gameType === 2) // regular season only, exclude preseason
+    .filter(g => g.gameState === 'FINAL' || g.gameState === 'OFF')
+    .filter(g => g.gameDate < beforeDate)
+    .sort((a, b) => a.gameDate < b.gameDate ? -1 : 1);
+
+  const history = []; // {date, isHome, savePct}
+  for (const g of pastGames) {
+    const gid = String(g.id);
+    const emb = embeddedById[teamAbbrev + ':' + g.id];
+    if (emb) {
+      history.push({ date: emb.date, isHome: emb.isHome, savePct: emb.savePct });
+      continue;
+    }
+    // Not in the snapshot: try the live boxscore feed (only holds the most recent day or so).
+    if (!availableBoxIds.has(gid)) continue;
+    const box = await getBoxscore(gid);
+    if (!box) continue;
+    const isHome = box.homeTeam.abbrev === teamAbbrev;
+    const goalies = isHome ? box.playerByGameStats.homeTeam.goalies : box.playerByGameStats.awayTeam.goalies;
+    const starter = goalies.find(gl => gl.starter);
+    if (starter && starter.savePctg !== undefined) {
+      history.push({ date: g.gameDate, isHome, savePct: starter.savePctg });
+    }
+  }
+
+  // Rest is measured from the most recent *scheduled* regular-season game before this date,
+  // played or not, so looking a few days ahead doesn't inflate it with games that simply haven't happened yet.
+  const scheduledBefore = (seasonFile.games || [])
+    .filter(g => g.gameType === 2 && g.gameDate < beforeDate)
+    .sort((a, b) => a.gameDate < b.gameDate ? -1 : 1);
+  const lastGame = scheduledBefore.length ? scheduledBefore[scheduledBefore.length - 1] : null;
+  const restDays = lastGame ? daysBetween(beforeDate, lastGame.gameDate) : null;
+
+  return { history, restDays };
+}
+
+function summarize(history) {
+  const homeGames = history.filter(g => g.isHome);
+  const awayGames = history.filter(g => !g.isHome);
+  const recent = history.slice(-5);
+  const avg = arr => arr.length ? arr.reduce((a, b) => a + b.savePct, 0) / arr.length : null;
+  return {
+    homeSplit: avg(homeGames), homeGP: homeGames.length,
+    awaySplit: avg(awayGames), awayGP: awayGames.length,
+    recentSave: avg(recent), recentGP: recent.length
+  };
+}
+
+function fmt(n, digits = 3) {
+  return (n === null || n === undefined || isNaN(n)) ? '—' : n.toFixed(digits);
+}
+
+async function loadSlate() {
+  const dateStr = document.getElementById('dateInput').value;
+  const splitThresh = parseFloat(document.getElementById('splitThreshInput').value) || 0;
+  const recentThresh = parseFloat(document.getElementById('recentThreshInput').value) || 0;
+  const restThresh = parseFloat(document.getElementById('restThreshInput').value) || 0;
+
+  const statusLine = document.getElementById('statusLine');
+  const runBtn = document.getElementById('runBtn');
+  const highlightSection = document.getElementById('highlightSection');
+  const highlightList = document.getElementById('highlightList');
+  const slateList = document.getElementById('slateList');
+
+  runBtn.disabled = true;
+  statusLine.className = 'status-line';
+  statusLine.textContent = 'Loading manifest and schedule…';
+  highlightList.innerHTML = '';
+  slateList.innerHTML = '';
+  highlightSection.style.display = 'none';
+
+  try {
+    const manifest = await getManifest();
+    const offlineNote = manifest.offline ? ' [OFFLINE: data source mirror unreachable — using embedded snapshot only, through Oct 17, 2026]' : '';
+
+    // The score-by-date file's gameWeek array is just a navigation strip
+    // (date + game count, no team data) — the actual games for currentDate
+    // live in the top-level games array.
+    statusLine.textContent = 'Loading schedule…';
+    const games = await getGamesForDate(dateStr, manifest);
+
+    if (!games.length) {
+      statusLine.textContent = manifest.offline
+        ? 'Data source mirror is offline, and the embedded snapshot has no games for this date (it covers games through Oct 17, 2026 only).'
+        : 'No NHL games found for this date (or none in this mirror yet).';
+      runBtn.disabled = false;
+      return;
+    }
+
+    const flagged = [];
+    const allRows = [];
+    let done = 0;
+
+    for (const game of games) {
+      done++;
+      const homeAbb = game.homeTeam.abbrev, awayAbb = game.awayTeam.abbrev;
+      statusLine.textContent = `Processing game ${done} / ${games.length}: ${awayAbb} @ ${homeAbb}…`;
+
+      const [homeData, awayData] = await Promise.all([
+        buildTeamGoalieHistory(homeAbb, dateStr, manifest),
+        buildTeamGoalieHistory(awayAbb, dateStr, manifest)
+      ]);
+
+      const h = summarize(homeData.history);
+      const a = summarize(awayData.history);
+
+      const splitGap = (h.homeSplit !== null && a.awaySplit !== null) ? (h.homeSplit - a.awaySplit) : null;
+      const recentGap = (h.recentSave !== null && a.recentSave !== null) ? (h.recentSave - a.recentSave) : null;
+      const restEdge = (homeData.restDays !== null && awayData.restDays !== null) ? (homeData.restDays - awayData.restDays) : null;
+
+      const splitOK = splitGap !== null && splitGap >= splitThresh;
+      const recentOK = recentGap !== null && recentGap >= recentThresh;
+      const restOK = restEdge !== null && restEdge >= restThresh;
+      const isFlagged = splitOK && recentOK && restOK;
+
+      const row = {
+        homeAbb, awayAbb, h, a,
+        homeRest: homeData.restDays, awayRest: awayData.restDays,
+        splitGap, recentGap, restEdge, splitOK, recentOK, restOK, isFlagged
+      };
+      allRows.push(row);
+      if (isFlagged) flagged.push(row);
+    }
+
+    statusLine.textContent = `Loaded ${games.length} game(s) for ${dateStr}.` + offlineNote;
+
+    if (flagged.length > 0) {
+      highlightSection.style.display = 'block';
+      flagged.forEach(r => highlightList.appendChild(renderFlagCard(r)));
+    }
+    allRows.forEach(r => slateList.appendChild(renderGameRow(r)));
+
+  } catch (err) {
+    statusLine.className = 'status-line error';
+    statusLine.textContent = 'Could not load data: ' + err.message;
+  } finally {
+    runBtn.disabled = false;
+  }
+}
+
+function renderFlagCard(r) {
+  const div = document.createElement('div');
+  div.className = 'flag-card';
+  div.innerHTML = `
+    <div class="matchup">${r.awayAbb} @ ${r.homeAbb} <span class="home-tag">Home edge</span></div>
+    <table class="stat-table">
+      <tr><th></th><th>Home/road split</th><th>Recent form</th><th>Rest edge</th></tr>
+      <tr>
+        <td>Home favors by</td>
+        <td class="num good scoreboard-font">${fmt(r.splitGap)}</td>
+        <td class="num good scoreboard-font">${fmt(r.recentGap)}</td>
+        <td class="num good scoreboard-font">${r.restEdge === null ? '—' : r.restEdge.toFixed(0)}</td>
+      </tr>
+    </table>
+  `;
+  return div;
+}
+
+function renderGameRow(r) {
+  const div = document.createElement('div');
+  div.className = 'game-row' + (r.isFlagged ? ' flagged' : '');
+  div.innerHTML = `
+    <div class="matchup-line">
+      <div class="teams">${r.awayAbb}<span class="at">@</span>${r.homeAbb}</div>
+      ${r.isFlagged ? '<span class="badge flag">Flagged</span>' : ''}
+    </div>
+    <table class="stat-table">
+      <tr><th></th><th>Home/road split (${r.h.homeGP||0}g/${r.a.awayGP||0}g)</th><th>Recent (${r.h.recentGP||0}g/${r.a.recentGP||0}g)</th><th>Rest days</th></tr>
+      <tr>
+        <td>${r.homeAbb}</td>
+        <td class="num ${r.splitOK ? 'good' : ''} scoreboard-font">${fmt(r.h.homeSplit)}</td>
+        <td class="num ${r.recentOK ? 'good' : ''} scoreboard-font">${fmt(r.h.recentSave)}</td>
+        <td class="scoreboard-font">${r.homeRest === null ? '—' : r.homeRest}</td>
+      </tr>
+      <tr>
+        <td>${r.awayAbb}</td>
+        <td class="num scoreboard-font">${fmt(r.a.awaySplit)}</td>
+        <td class="num scoreboard-font">${fmt(r.a.recentSave)}</td>
+        <td class="scoreboard-font">${r.awayRest === null ? '—' : r.awayRest}</td>
+      </tr>
+    </table>
+  `;
+  return div;
+}
+
+function todayLocalISO() {
+  const d = new Date();
+  const tz = d.getTimezoneOffset();
+  const local = new Date(d.getTime() - tz * 60000);
+  return local.toISOString().slice(0, 10);
+}
+document.getElementById('dateInput').value = todayLocalISO();
+document.getElementById('snapshotBadge').textContent = 'Goalie history snapshot: ' + SNAPSHOT_LABEL + ' — newer games added live when available';
+document.getElementById('runBtn').addEventListener('click', loadSlate);
+</script>
+</body>
+</html>

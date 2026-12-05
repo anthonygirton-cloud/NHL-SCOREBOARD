@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NHL Goalie Filter Backtest</title>
+<style>
+  :root {
+    --ice: #0E2233; --ice-dark: #081726; --chalk: #EAF4FA;
+    --steel: #3E6B8A; --accent: #4FC3E8;
+    --line: rgba(234,244,250,0.14); --muted: rgba(234,244,250,0.6);
+    --win: #6FBF73; --loss: #E8846B;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--ice); color: var(--chalk);
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    min-height: 100vh;
+  }
+  .scoreboard-font { font-family: 'Courier New', Consolas, monospace; font-variant-numeric: tabular-nums; }
+  .wrap { max-width: 960px; margin: 0 auto; padding: 28px 20px 80px; }
+  header.top {
+    display: flex; align-items: baseline; justify-content: space-between; gap: 16px;
+    padding-bottom: 18px; margin-bottom: 22px; border-bottom: 3px solid var(--accent); flex-wrap: wrap;
+  }
+  header.top h1 { margin: 0; font-size: 24px; font-weight: 700; letter-spacing: -0.01em; }
+  header.top h1 .sub { display: block; font-size: 13px; font-weight: 400; color: var(--muted); margin-top: 4px; }
+  .panel {
+    background: var(--ice-dark); border: 1px solid var(--line); border-radius: 4px;
+    padding: 16px 18px; margin-bottom: 18px; display: flex; gap: 20px; flex-wrap: wrap; align-items: flex-end;
+  }
+  .field { display: flex; flex-direction: column; gap: 6px; }
+  .field label { font-size: 11px; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+  .field input {
+    background: var(--ice); border: 1px solid var(--line); color: var(--chalk);
+    padding: 8px 10px; border-radius: 3px; font-size: 15px; width: 150px;
+  }
+  button.run {
+    background: var(--accent); color: var(--ice-dark); border: none; padding: 10px 20px;
+    border-radius: 3px; font-weight: 700; font-size: 14px; cursor: pointer; height: 39px;
+  }
+  button.run:disabled { opacity: 0.5; cursor: default; }
+  .status-line { font-size: 13px; color: var(--muted); margin-bottom: 8px; min-height: 18px; }
+  .status-line.error { color: var(--loss); }
+
+  .scorecard { display: flex; gap: 16px; flex-wrap: wrap; margin-bottom: 24px; }
+  .stat-box {
+    background: var(--ice-dark); border: 1px solid var(--line); border-radius: 4px;
+    padding: 16px 20px; flex: 1; min-width: 140px;
+  }
+  .stat-box .label { font-size: 11px; text-transform: uppercase; color: var(--muted); font-weight: 600; margin-bottom: 6px; }
+  .stat-box .value { font-size: 28px; font-weight: 700; }
+
+  .proxy-note {
+    font-size: 12px; color: var(--muted); margin-bottom: 20px; line-height: 1.6;
+    background: rgba(79,195,232,0.08); border: 1px solid rgba(79,195,232,0.25); border-radius: 4px; padding: 10px 12px;
+  }
+
+  table.results { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 10px; }
+  table.results th {
+    text-align: left; font-weight: 600; color: var(--muted); font-size: 11px;
+    text-transform: uppercase; padding: 8px 10px; border-bottom: 1px solid var(--line);
+  }
+  table.results td { padding: 8px 10px; border-bottom: 1px solid rgba(234,244,250,0.06); }
+  table.results tr.win-row { background: rgba(111,191,115,0.07); }
+  table.results tr.loss-row { background: rgba(232,132,106,0.07); }
+  .pill { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 12px; text-transform: uppercase; }
+  .pill.win { background: var(--win); color: var(--ice-dark); }
+  .pill.loss { background: var(--loss); color: var(--ice-dark); }
+
+  footer.disclaimer {
+    margin-top: 40px; padding-top: 18px; border-top: 1px solid var(--line);
+    font-size: 12px; color: var(--muted); line-height: 1.6;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <h1>NHL Goalie Filter Backtest
+      <span class="sub">Home/road save% splits, last-5 save% form, and rest edge — walked forward game-by-game through the 2024–25 season</span>
+    </h1>
+  </header>
+
+  <div class="panel">
+    <div class="field">
+      <label for="splitThreshInput">Min home/road save% gap</label>
+      <input type="number" id="splitThreshInput" step="0.005" value="0.02">
+    </div>
+    <div class="field">
+      <label for="recentThreshInput">Min last-5 save% gap</label>
+      <input type="number" id="recentThreshInput" step="0.005" value="0.03">
+    </div>
+    <div class="field">
+      <label for="restThreshInput">Min rest-day edge</label>
+      <input type="number" id="restThreshInput" step="1" value="1">
+    </div>
+    <button class="run" id="runBtn">Run backtest</button>
+  </div>
+
+  <div class="status-line" id="statusLine"></div>
+
+  <div class="proxy-note">
+    <strong>How the goalie number works:</strong> this dataset tracks each team's goaltending save% per game, not a
+    named goalie — so "save% gap" reflects whichever goalie(s) a team actually used, blended together. That's a
+    reasonable stand-in for "how has this team's goaltending been," even without pinning it to one name. "Home/road
+    split" is each team's average save% in its home games vs. the opponent's average in its away games, same idea as
+    the NBA tool. "Last-5" and "season" both use only games completed <em>before</em> the game being evaluated —
+    the source dataset was built with lookahead prevention already, and this tool's own rolling calculations follow
+    the same rule. All three filters must pass together to flag a game, matching the NBA dashboard's logic. Data
+    covers the 2024–25 season only (single free source found for this).
+  </div>
+
+  <div class="scorecard" id="scorecard" style="display:none;">
+    <div class="stat-box"><div class="label">Flagged games</div><div class="value scoreboard-font" id="totalFlagged">—</div></div>
+    <div class="stat-box"><div class="label">Record</div><div class="value scoreboard-font" id="record">—</div></div>
+    <div class="stat-box"><div class="label">Win rate</div><div class="value scoreboard-font" id="winRate">—</div></div>
+  </div>
+
+  <div id="resultsContainer"></div>
+
+  <footer class="disclaimer">
+    Data: JonathanColetti/Nhl24-25-dataset-and-creation on GitHub (raw.githubusercontent.com), itself built from
+    ESPN's public API. "Win" means the home team won straight up. This is a single-season backtest with a proxy
+    stat (team goaltending performance, not a named starter) and no historical odds data, so it can't tell you
+    whether the strategy would have been profitable — only whether the home team tended to win when flagged.
+    Nothing here is financial or betting advice.
+  </footer>
+</div>
+
+<script>
+const DATA_URL = 'https://raw.githubusercontent.com/JonathanColetti/Nhl24-25-dataset-and-creation/main/nhl_dataset.csv';
+
+function parseCSV(text) {
+  const rows = []; let row = []; let field = ''; let inQuotes = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (inQuotes) {
+      if (c === '"') { if (text[i + 1] === '"') { field += '"'; i++; } else inQuotes = false; }
+      else field += c;
+    } else {
+      if (c === '"') inQuotes = true;
+      else if (c === ',') { row.push(field); field = ''; }
+      else if (c === '\n') { row.push(field); rows.push(row); row = []; field = ''; }
+      else if (c === '\r') { /* skip */ }
+      else field += c;
+    }
+  }
+  if (field.length || row.length) { row.push(field); rows.push(row); }
+  const header = rows[0].map(h => h.trim());
+  const records = rows.slice(1).filter(r => r.length === header.length).map(r => {
+    const obj = {}; header.forEach((h, idx) => obj[h] = r[idx]); return obj;
+  });
+  return { header, records };
+}
+
+function fmt(n, digits = 3) {
+  return (n === null || n === undefined || isNaN(n)) ? '—' : n.toFixed(digits);
+}
+
+async function runBacktest() {
+  const splitThresh = parseFloat(document.getElementById('splitThreshInput').value) || 0;
+  const recentThresh = parseFloat(document.getElementById('recentThreshInput').value) || 0;
+  const restThresh = parseFloat(document.getElementById('restThreshInput').value) || 0;
+
+  const statusLine = document.getElementById('statusLine');
+  const runBtn = document.getElementById('runBtn');
+  const scorecard = document.getElementById('scorecard');
+  const resultsContainer = document.getElementById('resultsContainer');
+
+  runBtn.disabled = true;
+  statusLine.className = 'status-line';
+  scorecard.style.display = 'none';
+  resultsContainer.innerHTML = '';
+
+  try {
+    statusLine.textContent = 'Loading dataset…';
+    let res;
+    try {
+      res = await fetch(DATA_URL);
+    } catch (networkErr) {
+      throw new Error(`Network/CORS error reaching the dataset. (${networkErr.message})`);
+    }
+    if (!res.ok) throw new Error(`Dataset request failed (${res.status}).`);
+    const text = await res.text();
+    const { records } = parseCSV(text);
+
+    // Build per-team-per-game rows: { gameId, date, teamId, teamName, isHome, savePct, score, oppTeamId, oppTeamName, oppScore, won, restDays }
+    const rows = records
+      .map(r => ({
+        gameId: r.game_id,
+        date: r.date,
+        teamId: r.team_id,
+        teamName: r.team_name,
+        isHome: r.is_home === '1',
+        savePct: parseFloat(r.save_pct),
+        score: parseFloat(r.score),
+        oppTeamId: r.opp_team_id,
+        oppTeamName: r.opp_team_name,
+        oppScore: parseFloat(r.opp_score),
+        won: r.won === '1',
+        restDays: r.rest_days === '' ? null : parseFloat(r.rest_days)
+      }))
+      .filter(r => r.gameId && !isNaN(r.score))
+      .sort((a, b) => new Date(a.date) - new Date(b.date));
+
+    if (rows.length === 0) {
+      statusLine.textContent = 'No usable rows found in the dataset.';
+      runBtn.disabled = false;
+      return;
+    }
+
+    // Per-team running history: { date, isHome, savePct }
+    const history = {};
+    function getHist(teamId) { if (!history[teamId]) history[teamId] = []; return history[teamId]; }
+
+    function summarize(teamId) {
+      const h = getHist(teamId);
+      const validSave = v => v !== null && !isNaN(v);
+      const homeGames = h.filter(g => g.isHome && validSave(g.savePct));
+      const awayGames = h.filter(g => !g.isHome && validSave(g.savePct));
+      const recent = h.filter(g => validSave(g.savePct)).slice(-5);
+      const avg = arr => arr.length ? arr.reduce((a, b) => a + b.savePct, 0) / arr.length : null;
+      return {
+        homeSplit: avg(homeGames), homeGP: homeGames.length,
+        awaySplit: avg(awayGames), awayGP: awayGames.length,
+        recentSave: avg(recent), recentGP: recent.length
+      };
+    }
+
+    // Process game-by-game: only look at the "home" row per game_id to avoid double-counting.
+    const seenGames = new Set();
+    const flaggedGames = [];
+
+    for (const r of rows) {
+      if (seenGames.has(r.gameId)) continue;
+
+      if (r.isHome) {
+        seenGames.add(r.gameId);
+        const homeSummary = summarize(r.teamId);
+        const awaySummary = summarize(r.oppTeamId);
+
+        const splitGap = (homeSummary.homeSplit !== null && awaySummary.awaySplit !== null)
+          ? (homeSummary.homeSplit - awaySummary.awaySplit) : null;
+        const recentGap = (homeSummary.recentSave !== null && awaySummary.recentSave !== null)
+          ? (homeSummary.recentSave - awaySummary.recentSave) : null;
+
+        // Find opponent's most recent rest_days as of this game (their own row for this game_id).
+        const oppRow = rows.find(x => x.gameId === r.gameId && x.teamId === r.oppTeamId);
+        const restEdge = (r.restDays !== null && oppRow && oppRow.restDays !== null)
+          ? (r.restDays - oppRow.restDays) : null;
+
+        const splitOK = splitGap !== null && splitGap >= splitThresh;
+        const recentOK = recentGap !== null && recentGap >= recentThresh;
+        const restOK = restEdge !== null && restEdge >= restThresh;
+        const isFlagged = splitOK && recentOK && restOK;
+
+        if (isFlagged) {
+          flaggedGames.push({
+            date: r.date.slice(0, 10),
+            homeTeam: r.teamName, awayTeam: r.oppTeamName,
+            homeScore: r.score, awayScore: r.oppScore,
+            homeWon: r.won,
+            splitGap, recentGap, restEdge
+          });
+        }
+      }
+
+      // Append to history AFTER computing (no lookahead), regardless of home/away.
+      getHist(r.teamId).push({ date: r.date, isHome: r.isHome, savePct: r.savePct });
+    }
+
+    const wins = flaggedGames.filter(g => g.homeWon).length;
+    const losses = flaggedGames.length - wins;
+    const winRate = flaggedGames.length ? (wins / flaggedGames.length * 100) : 0;
+
+    document.getElementById('totalFlagged').textContent = flaggedGames.length;
+    document.getElementById('record').innerHTML = `<span style="color:var(--win)">${wins}</span>-<span style="color:var(--loss)">${losses}</span>`;
+    document.getElementById('winRate').textContent = fmt(winRate, 1) + '%';
+    scorecard.style.display = 'flex';
+
+    if (flaggedGames.length === 0) {
+      resultsContainer.innerHTML = `<div class="status-line">No games met all three filter thresholds. Try lowering them.</div>`;
+    } else {
+      const table = document.createElement('table');
+      table.className = 'results';
+      table.innerHTML = `
+        <tr><th>Date</th><th>Matchup</th><th>Score</th><th>Split gap</th><th>Last-5 gap</th><th>Rest edge</th><th>Result</th></tr>
+        ${flaggedGames.map(g => `
+          <tr class="${g.homeWon ? 'win-row' : 'loss-row'}">
+            <td>${g.date}</td>
+            <td>${g.awayTeam} @ ${g.homeTeam}</td>
+            <td class="scoreboard-font">${g.awayScore}-${g.homeScore}</td>
+            <td class="scoreboard-font">${fmt(g.splitGap)}</td>
+            <td class="scoreboard-font">${fmt(g.recentGap)}</td>
+            <td class="scoreboard-font">${fmt(g.restEdge, 0)}</td>
+            <td><span class="pill ${g.homeWon ? 'win' : 'loss'}">${g.homeWon ? 'Win' : 'Loss'}</span></td>
+          </tr>
+        `).join('')}
+      `;
+      resultsContainer.appendChild(table);
+    }
+
+    statusLine.textContent = `Backtest complete: ${seenGames.size} games scanned, ${flaggedGames.length} flagged.`;
+
+  } catch (err) {
+    statusLine.className = 'status-line error';
+    statusLine.textContent = 'Backtest failed: ' + err.message;
+  } finally {
+    runBtn.disabled = false;
+  }
+}
+
+document.getElementById('runBtn').addEventListener('click', runBacktest);
+</script>
+</body>
+</html>

@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Betting Research Dashboards</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#14181f;--mute:#5b6573;--line:#dde1e7;--acc:#1f6f4a}
+@media (prefers-color-scheme:dark){:root{--bg:#111418;--card:#1a1f26;--ink:#e8ebef;--mute:#9aa4b2;--line:#2b323c;--acc:#5bc08e}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,Segoe UI,Roboto,sans-serif}
+main{max-width:720px;margin:0 auto;padding:28px 16px 48px}
+h1{font-size:22px;margin:0 0 4px}p.sub{color:var(--mute);margin:0 0 24px;font-size:14px}
+.row{display:grid;grid-template-columns:64px 1fr 1fr;gap:10px;align-items:stretch;margin-bottom:10px}
+.sport{display:flex;align-items:center;justify-content:center;font-weight:700;color:var(--acc)}
+a.card{display:block;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;text-decoration:none;color:var(--ink)}
+a.card:hover{border-color:var(--acc)}a.card b{display:block}a.card span{color:var(--mute);font-size:13px}
+.none{border:1px dashed var(--line);border-radius:10px;padding:14px;color:var(--mute);font-size:13px}
+footer{margin-top:28px;color:var(--mute);font-size:12px}
+@media (max-width:520px){.row{grid-template-columns:1fr}.sport{justify-content:flex-start}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style></head><body><main>
+<h1>Betting research dashboards</h1>
+<p class="sub">Flag home games that pass each strategy's filters. Informational only; these tools never place bets.</p>
+<div class="row"><div class="sport">MLB</div><a class="card" href="mlb-dashboard.html"><b>Dashboard</b><span>Starter FIP gap, optional odds filter</span></a><div class="none">No backtest</div></div>
+<div class="row"><div class="sport">NBA</div><a class="card" href="nba-dashboard.html"><b>Dashboard</b><span>Home/road split, rest, last-10</span></a><a class="card" href="nba-backtest.html"><b>Backtest</b><span>Season to date</span></a></div>
+<div class="row"><div class="sport">NFL</div><a class="card" href="nfl-dashboard.html"><b>Dashboard</b><span>QB EPA per dropback gap</span></a><a class="card" href="nfl-backtest.html"><b>Backtest</b><span>2023&ndash;2026 seasons</span></a></div>
+<div class="row"><div class="sport">NHL</div><a class="card" href="nhl-dashboard.html"><b>Dashboard</b><span>Goalie save %, rest edge</span></a><a class="card" href="nhl-backtest.html"><b>Backtest</b><span>2024&ndash;25 season</span></a></div>
+<footer>Data refreshes automatically from this repo's scheduled jobs. Not betting advice; verify starters and injuries yourself.</footer>
+</main></body></html>
